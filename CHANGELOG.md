@@ -1,0 +1,30 @@
+# Changelog
+
+## 0.2.0 — open-source cleanup (2026-12-17)
+
+Structural refactor for reuse / future hero mechanics. **Needs one in-game smoke test before replacing the validated v13 install.**
+
+- Renamed project to **AzurLua Readonly Probe**; documented in README.
+- Added `OPTIONS` block (poll interval, config dump, clip logging, error cap).
+- **New `CFG` static dump** from `SkillConfigManager.m_skillControlConfigDic`: unit/skill/fps/players per-player `frameCountDict`.
+- Runtime `RT` now includes `map=idx|id` to distinguish the two `SubSkillPlayer` maps and avoid dedupe collisions.
+- `RT-CUR` includes `cur=` and `map=cur` (v13 did not).
+- Per-world reset: clear dedupe state / re-dump config on a new `world_ready`; `RT-INFO` resets per-hero dedupe.
+- Bounded `RT-ERR` diagnostics (`OPTIONS.maxErrors`, no duplicate keys).
+- Cleaned lifecycle / API fallback code; removed v11 debug strings.
+- Added offline parser `tools/parse_probe_log.py` (supports v13 and v0.2.0; RT/RT-CUR/CFG).
+- Added README, LICENSE (MIT), legacy v13 archive.
+- No hardcoded hero IDs / skill IDs; new characters and derived skill ids are discovered dynamically.
+
+### Known limitations in 0.2.0
+
+- `CFG` static dump and new `map=` field have not yet been verified in-game by the author; v13 was validated.
+- `CFG` can be large (hundreds of skills); set `OPTIONS.dumpConfig=false` if only runtime is needed.
+- No stateName (`m_ClipNames` is empty in current game build), no hit counts, 0.75 s polling.
+
+## v13 — runtime-first probe (2026-12-16)
+
+- Working production probe used for the 22-character runtime dataset.
+- `RT` logs all sub-player snapshots with `sub`, `cur`, `cnt`, frame fields; `RT-CUR` logs active subplayer.
+- Known issue: old `firstBoth` scripts picked arbitrary sub rows; use `sub == cur`.
+- Archived at `legacy/readonly.probe-v13.lua`.

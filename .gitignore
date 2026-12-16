@@ -1,0 +1,9 @@
+# local logs / generated parser outputs
+*.log
+tools/_parser_smoke*
+*.rt.csv
+*.rt_cur.csv
+*.cfg.csv
+*.summary.json
+__pycache__/
+*.pyc
