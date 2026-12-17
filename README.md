@@ -213,3 +213,49 @@ local OPTIONS = {
 ## 许可
 
 MIT，见 [LICENSE](LICENSE)。如果你希望使用其他开源许可，可在发布前自行替换。
+
+---
+
+## 角色 ID ↔ 名称（2026-12-18）
+
+完整机器可读映射：[`characters.json`](characters.json)。新角色 **104001 源千代** 已加入。
+
+| heroId | 角色名 |
+|---|---|
+| 101003 | 寒悠悠 |
+| 101007 | 芃芃 |
+| 101008 | 佩佩 |
+| 101010 | 涂山小玉 |
+| 101014 | 兰香子 |
+| 102001 | 莉莉 |
+| 103002 | 红宝石（小红帽） |
+| **104001** | **源千代** |
+| 107001 | 西芙莉雅 |
+| 107002 | 米砂 |
+| 107003 | 阿比 |
+| 108001 | 忒拉拉 |
+| 108002 | 璐璐卡 |
+| 108003 | 米蒂 |
+| 108005 | 卡塔露 |
+| 109001 | 末音 |
+| 109002 | 夏儿 |
+| 111001 | 法兰塔 |
+| 112001 | 姬瑟贝露 |
+| 112002 | 艾妮丝 |
+| 199001 | 星临者（女） |
+| 199002 | 星临者（男） |
+| 199003 | 诺诺 |
+| 199008 | 枫糖 |
+
+## 最新探针归档（2026-12-18）
+
+`probes/` 下是本次实际使用的探针版本：
+
+| 目录 | 用途 | 说明 |
+|---|---|---|
+| [`probes/timing-readonly.probe/`](probes/timing-readonly.probe/) | **有效/可操作时长** | v13 timing-only：`RT` / `RT-CUR` / freeze / canMove / N；用于动作时序；不采 CFG/active buff |
+| [`probes/config-readonly.configprobe/`](probes/config-readonly.configprobe/) | 技能配置枚举 | v0.3.0 实验版：CFG2/ANIM/BULLET/ELEM；**不提供有效时长**；仅诊断/配置对照 |
+
+> 当前游戏目录已移除探针、`enabled.ini` 已恢复为仅 `kibo.hudrange=1`。  
+> 根目录 `main.lua` 是 v0.2.0 通用只读探针（CFG+RT）；`legacy/readonly.probe-v13.lua` 是 timing v13 的历史归档。  
+> `characters.json` 用于日志/报告里的 heroId→中文名映射；探针本身仍不硬编码角色 ID。

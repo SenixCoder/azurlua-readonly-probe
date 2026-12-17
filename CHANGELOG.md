@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.3.0 — timing/config archive (2026-12-18)
+
+- Added `characters.json` + README heroId↔name table, including new **104001 源千代**.
+- Added `probes/timing-readonly.probe/` (v13 timing-only: RT/RT-CUR/freeze/canMove/N) — used for effective action durations.
+- Added `probes/config-readonly.configprobe/` (v0.3.0 experimental config enumeration: CFG2/ANIM/BULLET/ELEM; not timing).
+- No logs included; original game dir probe removed and enabled.ini restored.
+
 ## 0.2.0 — open-source cleanup (2026-12-17)
 
 Structural refactor for reuse / future hero mechanics. **Needs one in-game smoke test before replacing the validated v13 install.**
