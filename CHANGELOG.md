@@ -1,5 +1,28 @@
 # Changelog
 
+## timespan-readonly.probe v0.3.0 — R-self / star-carry / buff / energy (2026-12-20)
+
+- Added `selfCdChecks` in parser: R's own CD (may start during action; before=0 never filtered as "new CD").
+- `--kind star-carry|all` for Q/entry star-carry CD checks (existing CLK SUB spans).
+- Added `CLK ELEM`: existElements + injectedElements at 0.5s; raw `endTime/duration/totalTime/beginLocalTime/layers/skillId/isLasting/forever/elementType`.
+- Added `CLK EN`: AliveProperty sp/maxSp/luaSp/luaMaxSp at 0.5s for natural SP recharge.
+- Added `tools/parse_clock_state.js` for EN/ELEM summary; `tools/parse_timespan_probe.js` keeps selfCdChecks + CD checks.
+- Installed locally only; no GitHub commit yet.
+
+## timespan-readonly.probe v0.2.3 — dual CD getter (2026-12-20)
+
+- Real run (pid 34960, azlua-18728) showed `get_coolDown()` stays at total 24.000 for E; UI code uses `get_coolTime()` for displayed remaining CD.
+- Log BOTH: `list=` = `get_coolTime()` (primary remaining), `raw=` = `get_coolDown()` (comparison); all skills, 10Hz, zeros included, missing explicit.
+- Parser `--cd-source raw` can reparse the same log with `raw` if `list` does not decrease; no rerun needed.
+- No GitHub commit yet (waiting for user prompt).
+
+## timespan-readonly.probe v0.2.2 — redundant CD capture (2026-12-20)
+
+- `CLK CD` now logs **every** 10Hz sample for **all** skills (zeros included, no change-dedupe). `missing` remains only for read failures; `id:0.000` means a successful read of finished CD.
+- `get_coolDown()` getter stays first; `m_coolDown` only fallback.
+- Parser adds `expired`: if the checked CD hits zero before the R span ends (e.g. E=10s under R 12.9s), it is flagged and not used as clock evidence. Use a longer-CD target (e.g. 107002 E=24s) for R tests.
+- No GitHub commit yet (waiting for user's explicit prompt).
+
 ## timespan-readonly.probe v0.2.1 — real-run fixes (2026-12-20)
 
 - Real run (pid 37988, azlua-25272) with hasU=true exposed two issues:

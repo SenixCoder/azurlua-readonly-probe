@@ -19,7 +19,7 @@ const fs = require("fs");
 const path = require("path");
 
 function usage() {
-  console.error("usage: node tools/parse_timespan_probe.js <azlua-*.log> [--json <out.json>] [--kind R|star-carry|all]");
+  console.error("usage: node tools/parse_timespan_probe.js <azlua-*.log> [--json <out.json>] [--kind R|star-carry|all] [--cd-source list|raw]");
   process.exit(2);
 }
 
@@ -27,12 +27,18 @@ const file = process.argv[2];
 if (!file) usage();
 let jsonOut = null;
 let kindFilter = "R"; // default: user asks about R; Q/star-carry is opt-in.
+let cdSource = "list"; // list=coolTime (display remaining); raw=coolDown (total/backing comparison)
 for (let i = 3; i < process.argv.length; i++) {
   if (process.argv[i] === "--json") jsonOut = process.argv[++i];
   else if (process.argv[i] === "--kind") kindFilter = process.argv[++i] || "R";
+  else if (process.argv[i] === "--cd-source") cdSource = process.argv[++i] || "list";
 }
 if (!["R", "star-carry", "all"].includes(kindFilter)) {
   console.error("--kind must be R, star-carry or all");
+  process.exit(2);
+}
+if (!["list", "raw"].includes(cdSource)) {
+  console.error("--cd-source must be list or raw");
   process.exit(2);
 }
 
@@ -92,6 +98,7 @@ for (let i = 0; i < lines.length; i++) {
       order: cdEvents.length + 1, epoch: Number(t.epoch || 0), wall: num(t.wall),
       u: num(t.u), hero: t.hero || "", heroId: String(t.heroId),
       list: arr(t.list),
+      raw: arr(t.raw),
       missing: t.missing ? String(t.missing).split(",").filter(Boolean) : []
     });
   } else if (cmd === "HB") {
@@ -113,6 +120,9 @@ function evTime(e) {
   // logs have no u, so wall is the only available time base.
   return Number.isFinite(e.u) ? e.u : e.wall;
 }
+function cdMapOf(e) {
+  return cdSource === "raw" ? (e.raw || []) : (e.list || []);
+}
 function sampleAt(events, time) {
   // events are sorted. Return the last *map* at or before time.
   let val = null;
@@ -121,7 +131,7 @@ function sampleAt(events, time) {
   }
   if (!val) return { map: {}, missing: new Set(), sample: null, t: null };
   return {
-    map: Object.fromEntries(val.list.map(x => [x.id, x.cd])),
+    map: Object.fromEntries(cdMapOf(val).map(x => [x.id, x.cd])),
     missing: new Set(val.missing || []),
     sample: val,
     t: evTime(val)
@@ -135,8 +145,8 @@ function cdAt(events, id, time) {
   let prev = null, next = null;
   for (const e of events) {
     if ((e.missing || []).includes(id)) return { missing: true };
-    const m = Object.fromEntries(e.list.map(x => [x.id, x.cd]));
-    if (m[id] == null) continue;
+    const m = Object.fromEntries(cdMapOf(e).map(x => [x.id, x.cd]));
+    if (m[id] == null || m[id] < 0) continue;
     const t = evTime(e);
     if (t <= time + 1e-9) prev = { t, v: m[id] };
     else { next = { t, v: m[id] }; break; }
@@ -257,8 +267,8 @@ for (const s of spans) {
       const et = evTime(e);
       if (et <= s.startWall + 1e-9 || et >= s.endWall - 1e-9) continue;
       if ((e.missing || []).includes(id)) { midMissing = true; break; }
-      const m = Object.fromEntries(e.list.map(x => [x.id, x.cd]));
-      if (m[id] == null) continue;
+      const m = Object.fromEntries(cdMapOf(e).map(x => [x.id, x.cd]));
+      if (m[id] == null || m[id] < 0) continue;
       if (m[id] > prev + 0.05) { newCd = true; break; }
       prev = m[id];
     }
@@ -277,24 +287,65 @@ for (const s of spans) {
       const diff = Math.abs(drop - h.value);
       if (diff < best.diff) best = { name: h.name, diff };
     }
-    const guess = best.diff <= tol ? best.name : "unclear";
+    // A short-CDP target (e.g. E=10s under an R span of ~12.9s) can hit zero
+    // before the action ends. That is NOT evidence for either clock; flag it
+    // explicitly and ask for a longer-CD target.
+    // a≈0 means the target finished early. This is ambiguous for clock
+    // inference when its starting CD was shorter than the span, or when it
+    // started longer than the span but somehow ended early (a new CD/reset).
+    const expired = a <= 0.05 && b > 0.05 &&
+      (drop < s.wallS - tol || b > s.wallS + tol);
+    const guess = expired
+      ? "expired during span: CD target too short; use a longer CD"
+      : (best.diff <= tol ? best.name : "unclear");
     // Evidence samples inside [start,end], for checking trajectory rather than
     // relying only on the two endpoints.
     const cdSamples = [];
     for (const e of list) {
       const et = evTime(e);
       if (et < s.startWall - 0.15 || et > s.endWall + 0.15) continue;
-      const m = Object.fromEntries(e.list.map(x => [x.id, x.cd]));
-      if (m[id] != null) cdSamples.push({ t: +et.toFixed(3), cd: m[id] });
+      const m = Object.fromEntries(cdMapOf(e).map(x => [x.id, x.cd]));
+      if (m[id] != null && m[id] >= 0) cdSamples.push({ t: +et.toFixed(3), cd: m[id] });
     }
     cdChecks.push({
       epoch: s.epoch, heroId: s.heroId, skillIdx: s.skillIdx, actionSkillId: s.skillId, kind: s.kind,
       startWall: s.startWall, endWall: s.endWall, wallS: s.wallS,
       freezeWallS: s.freezeWallS, blockedWallS: s.blockedWallS,
       nonFreezeS: s.nonFreezeS, nonBlockedS: s.nonBlockedS,
-      checkedSkillId: id, cdBefore: b, cdAfter: a, cdDropS: drop, guess, cdSamples
+      checkedSkillId: id, cdBefore: b, cdAfter: a, cdDropS: drop, expired, guess, cdSamples
     });
   }
+}
+
+// R's OWN cooldown is not "another skill", so it is reported separately.
+// It may start during the action (before=0 -> after>0), so the normal
+// cdChecks filters (skip new CD / require before>0.05) do not apply here.
+const selfCdChecks = [];
+for (const s of spans) {
+  if (kindFilter !== "all" && s.kind !== kindFilter) continue;
+  const list = cdByHero.get([s.epoch, s.hero].join("|")) || [];
+  const bInfo = cdAt(list, s.skillId, s.startWall);
+  const aInfo = cdAt(list, s.skillId, s.endWall);
+  if (bInfo.missing || aInfo.missing) {
+    selfCdChecks.push({
+      epoch: s.epoch, heroId: s.heroId, skillId: s.skillId, kind: s.kind,
+      startWall: s.startWall, endWall: s.endWall, wallS: s.wallS,
+      cdBefore: null, cdAfter: null, cdDropS: null, startedDuring: null,
+      note: "CD read missing"
+    });
+    continue;
+  }
+  const b = bInfo.value, a = aInfo.value;
+  selfCdChecks.push({
+    epoch: s.epoch, heroId: s.heroId, skillId: s.skillId, kind: s.kind,
+    startWall: s.startWall, endWall: s.endWall, wallS: s.wallS,
+    freezeWallS: s.freezeWallS, blockedWallS: s.blockedWallS,
+    cdBefore: b, cdAfter: a, cdDropS: +(b - a).toFixed(3),
+    startedDuring: b <= 0.05 && a > 0.05,
+    note: b <= 0.05 && a <= 0.05 ? "no self CD before or after (likely energy-gated / no CD)"
+      : (b <= 0.05 && a > 0.05 ? "self CD starts during/at action"
+        : (a <= 0.05 ? "self CD ends during action" : "self CD exists before/after")),
+  });
 }
 
 const result = {
@@ -302,7 +353,7 @@ const result = {
   generatedAt: new Date().toISOString(),
   parse: {
     lines: lines.length, subEvents: subEvents.length, cdEvents: cdEvents.length, spans: spans.length,
-    errorsIgnored: unmatched, firstWall, lastWall, maxU, kindFilter,
+    errorsIgnored: unmatched, firstWall, lastWall, maxU, kindFilter, cdSource,
     cdSkippedNew, cdSkippedMissing, cdSkippedNoBefore
   },
   caveat: [
@@ -311,15 +362,16 @@ const result = {
     "freezeWallS is the wall interval where m_freezeDriverActive=true was observed, not an official timestop count.",
     "nonFreezeS is wall minus freeze. nonBlockedS is wall minus (freeze OR move=false); use both when interpreting time-stop/block.",
     "CD checks default to kind=R, exclude R itself, require before>0.05, and skip new/increasing CD or missing reads; still a heuristic - inspect before/after/drop/cdSamples and the capture.",
+    "CD source defaults to list=coolTime (UI remaining CD). Use --cd-source raw to reparse the same log with raw=coolDown if list does not decrease; no rerun needed.",
     "Requires the new timespan-readonly.probe log; not present in the old RT logs."
   ],
-  spans, cdChecks
+  spans, cdChecks, selfCdChecks
 };
 
 if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify(result, null, 2) + "\n", "utf8");
 
 console.log(`file: ${result.file}`);
-console.log(`parsed: subEvents=${result.parse.subEvents} cdEvents=${result.parse.cdEvents} spans=${spans.length} firstWall=${firstWall} lastWall=${lastWall} kindFilter=${kindFilter}`);
+console.log(`parsed: subEvents=${result.parse.subEvents} cdEvents=${result.parse.cdEvents} spans=${spans.length} firstWall=${firstWall} lastWall=${lastWall} kindFilter=${kindFilter} cdSource=${cdSource}`);
 console.log("");
 console.log("Candidate spans (all actions; R/star-carry classified by SkillControl skillId suffix 13 / 21|22):");
 console.log("epoch heroId skillIdx skillId kind start realS startRaw timeSrc freeze blocked nonFreeze nonBlocked nFirst:nLast nMax complete samples");
@@ -336,6 +388,12 @@ console.log(`CD checks (kindFilter=${kindFilter}; excluded R-self, new CDs, miss
 if (!cdChecks.length) console.log(`  (none; skipped newCD=${cdSkippedNew} missing=${cdSkippedMissing} noBefore=${cdSkippedNoBefore})`);
 for (const c of cdChecks) {
   console.log(`${c.heroId} ${c.actionSkillId} ${c.kind} cdSkill=${c.checkedSkillId} before=${c.cdBefore} after=${c.cdAfter} drop=${c.cdDropS} wall=${c.wallS} freeze=${c.freezeWallS} blocked=${c.blockedWallS} nonFreeze=${c.nonFreezeS} nonBlocked=${c.nonBlockedS} => ${c.guess}`);
+}
+console.log("");
+console.log("Self CD checks (action's own cooldown; may start during action):");
+if (!selfCdChecks.length) console.log("  (none)");
+for (const c of selfCdChecks) {
+  console.log(`${c.heroId} ${c.skillId} ${c.kind} before=${c.cdBefore} after=${c.cdAfter} drop=${c.cdDropS} wall=${c.wallS} startedDuring=${c.startedDuring} note=${c.note}`);
 }
 console.log("");
 console.log(jsonOut ? `JSON written: ${path.resolve(jsonOut)}` : "(use --json <path> for machine-readable output)");

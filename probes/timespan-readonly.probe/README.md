@@ -1,4 +1,4 @@
-﻿# timespan-readonly.probe v0.2.1
+﻿# timespan-readonly.probe v0.3.0
 
 鍙瀹為獙鎺㈤拡锛氭祴 R / 鍏ュ満鏄熸惡鎶€绛夊姩浣滅殑 **real-time** 娈点€乣freezeDriverActive`銆?`canUpdateMove`銆乣m_nonFixedUpdateFrameCount`锛屽苟鍦?`CLK CD` 涓噰鏍疯繍琛屾椂
 `Skill.coolDown` 鐨勫綋鍓嶅墿浣?CD锛堢锛夈€?
@@ -27,3 +27,6 @@ node ../../tools/parse_timespan_probe.js path/to/azlua-xxxx.log --json report.js
 
 - 20Hz/10Hz 鏄疆璇㈢洰鏍囷紝涓嶆槸閫愬抚鐪熷€硷紱鐭?freeze 鍙兘婕忛噰銆?- `freezeWallS` 鏄?`m_freezeDriverActive` 瑙傛祴鍊硷紝涓嶇瓑浜?CullEntityTimeScale
   鐨勫畼鏂规椂鍋滃抚锛沗blockedWallS` 鍖呭惈 `move=false`銆?- `guess` 鏄惎鍙戝紡锛屽彧鑳藉垵绛涳紱璇峰悓鏃剁湅 `cdSamples` 涓庡師濮?evidence銆?- 鑻?`hasU=false`锛宍wall` 鍙兘鍙?timeScale 褰卞搷锛屼笉鑳戒綔涓虹湡瀹炴椂闂淬€?- 鏃ュ織鍚?GUID/鏃堕棿鎴筹紱鍏紑鍓嶈鑷鑴辨晱銆?
+
+
+**米莎 E 回能球注意**：E 掉落 MiShaRecoverBall，吃到会回能；自然回充基线必须在 E 前 idle 段单独测；E 后的 SP 跳变按球/回能处理。

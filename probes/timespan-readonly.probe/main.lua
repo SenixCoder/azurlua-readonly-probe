@@ -1,5 +1,5 @@
 --[[
-  AzurLua Readonly Time-span Probe (experimental, 2026-12-20; fixes v0.2.0)
+  AzurLua Readonly Time-span Probe (experimental, 2026-12-20; state v0.3.0)
   -----------------------------------------------------------
   Companion to azurlua-readonly-probe; it does NOT replace the original.
 
@@ -28,21 +28,23 @@
 ]]
 
 local mod = {}
-local VERSION = "0.2.1"
+local VERSION = "0.3.0"
 
 local OPTIONS = {
   pollInterval = 0.05,      -- active-subplayer sampling target (20 Hz)
   cdInterval = 0.10,        -- cooldown sampling target (10 Hz)
   heartbeatInterval = 1.0,  -- proves capture is alive when idle
+  stateInterval = 0.5,      -- energy + active element/buff sampling
   maxSkillsPerHero = 64,
+  maxElementsPerHero = 64,
   maxErrors = 96,
 }
 
 local S = {
   elapsed = 0, ready = false, epoch = 0,
-  nextPoll = 0, nextCd = 0, nextBeat = 0,
+  nextPoll = 0, nextCd = 0, nextBeat = 0, nextState = 0,
   world = nil, worldType = nil,
-  lastSub = {}, lastActive = {}, lastCd = {},
+  lastSub = {}, lastActive = {},
   lastHeroSig = {}, errLogged = {}, errCount = 0,
   timeType = nil, timeChecked = false,
   hasU = false, lastU = nil, realElapsed = 0,
@@ -133,7 +135,13 @@ end
 local function timed(ctx, g, msg)
   local wall = string.format("%.3f", S.elapsed)
   local u = S.hasU and string.format("%.3f", S.realElapsed) or nil
-  log(ctx, "epoch=" .. tostring(S.epoch) .. " wall=" .. wall .. (u and (" u=" .. u) or "") .. " " .. msg)
+  local gameT = nil
+  if S.timeType then
+    local ok, v = pcall(g.invoke, S.timeType, "get_time", {})
+    if ok and type(v) == "number" then gameT = string.format("%.3f", v) end
+  end
+  log(ctx, "epoch=" .. tostring(S.epoch) .. " wall=" .. wall .. (u and (" u=" .. u) or "") ..
+    (gameT and (" t=" .. gameT) or "") .. " " .. msg)
 end
 
 local function check_time_api(ctx, g)
@@ -221,7 +229,56 @@ local function num3(v)
   return "?"
 end
 
-local function sample_hero(ctx, g, h, doCd)
+local function log_state(ctx, g, h, heroId, guid)
+  -- Energy / natural SP recharge: AliveProperty get_sp/get_maxSp and luaSp.
+  local ap = pick(g, h.data, { "aliveProperty", "<aliveProperty>k__BackingField" })
+  if ap ~= nil then
+    local sp = pick(g, ap, { "sp", "m_sp", "<sp>k__BackingField" })
+    local maxSp = pick(g, ap, { "maxSp", "m_maxSp" })
+    local luaSp = pick(g, ap, { "luaSp" })
+    local luaMaxSp = pick(g, ap, { "luaMaxSp" })
+    timed(ctx, g, "EN hero=" .. guid .. " heroId=" .. heroId ..
+      " sp=" .. num3(sp) .. " maxSp=" .. num3(maxSp) ..
+      " luaSp=" .. tostring(luaSp) .. " luaMaxSp=" .. tostring(luaMaxSp))
+  end
+
+  -- Buff/element remaining-time candidates. endTime/beginLocalTime/totalTime/
+  -- duration are all logged raw so we can infer which one is remaining without
+  -- another code change after the run.
+  local ep = pick(g, h.data, { "elementProperty", "<elementProperty>k__BackingField" })
+  if ep == nil then return end
+  local sources = {
+    { "existElements", "<existElements>k__BackingField", "E" },
+    { "injectedElements", "<injectedElements>k__BackingField", "I" },
+  }
+  local allParts, counts = {}, {}
+  for _, src in ipairs(sources) do
+    local els = array_items(g, pick(g, ep, { src[1], src[2] }))
+    counts[#counts + 1] = src[3] .. "=" .. tostring(#els)
+    for i = 1, math.min(#els, OPTIONS.maxElementsPerHero) do
+      local e = els[i]
+      local eid = pick(g, e, { "elementConfigId", "<elementConfigId>k__BackingField" })
+      local endT = pick(g, e, { "endTime" })
+      local dur = pick(g, e, { "duration" })
+      local total = pick(g, e, { "totalTime" })
+      local beginT = pick(g, e, { "beginLocalTime" })
+      local layers = pick(g, e, { "numberLayers" })
+      local skill = pick(g, e, { "skillId" })
+      local lasting = pick(g, e, { "isLasting" })
+      local forever = pick(g, e, { "forever" })
+      local etype = pick(g, e, { "elementType" })
+      allParts[#allParts + 1] = table.concat({
+        src[3] .. tostring(i), tostring(eid or "?"), num3(endT), num3(dur), num3(total),
+        num3(beginT), tostring(layers or "?"), tostring(skill or "?"),
+        tostring(lasting), tostring(forever), tostring(etype)
+      }, "|")
+    end
+  end
+  timed(ctx, g, "ELEM hero=" .. guid .. " heroId=" .. heroId ..
+    " " .. table.concat(counts, " ") .. " list=" .. table.concat(allParts, ","))
+end
+
+local function sample_hero(ctx, g, h, doCd, doState)
   local heroId = tostring(h.heroId or "?")
   local guid = tostring(h.guid or "?")
   local sp = pick(g, h.data, { "skillProperty", "<skillProperty>k__BackingField" })
@@ -234,6 +291,7 @@ local function sample_hero(ctx, g, h, doCd)
   end
   local nskills = math.min(#skills, OPTIONS.maxSkillsPerHero)
   local cdParts = {}
+  local cdRawParts = {}
   local cdMissing = {}
   for i = 1, nskills do
     local skill = skills[i]
@@ -241,22 +299,32 @@ local function sample_hero(ctx, g, h, doCd)
     if doCd then
       local sidKey = sid ~= nil and tostring(sid) or ("idx" .. tostring(i))
       local cdObj = pick(g, skill, { "coolDown", "<coolDown>k__BackingField" })
-      -- IMPORTANT: read the getter first. The backing field m_coolDown stayed
-      -- at the initial total (10.000) in the 2026-12-20 real run; get_coolDown()
-      -- is what configprobe's cdNow used and is the current remaining CD.
-      local cdRaw = nil
+      -- v0.2.3: read BOTH getters. The UI uses get_coolTime() for the displayed
+      -- remaining CD; get_coolDown()/m_coolDown stayed at the total in the
+      -- 2026-12-20 real run. list= is coolTime (primary); raw= is coolDown
+      -- (comparison / --cd-source raw reparse). One run captures both.
+      local cdTimeNow, cdDownNow = nil, nil
       if cdObj ~= nil then
+        local okT, vT = pcall(g.invoke, cdObj, "get_coolTime", {})
+        if okT then cdTimeNow = myfloat(g, vT) end
         local okC, vC = pcall(g.invoke, cdObj, "get_coolDown", {})
-        if okC and vC ~= nil then cdRaw = vC end
-        if cdRaw == nil then
-          cdRaw = pick(g, cdObj, { "coolDown", "<coolDown>k__BackingField", "m_coolDown" })
-        end
+        if okC then cdDownNow = myfloat(g, vC) end
       end
-      local cdNow = myfloat(g, cdRaw)
+      local cdNow = nil
+      if type(cdTimeNow) == "number" and cdTimeNow >= 0 then
+        cdNow = cdTimeNow
+      elseif type(cdDownNow) == "number" and cdDownNow >= 0 then
+        cdNow = cdDownNow
+      end
       if type(cdNow) == "number" and cdNow >= 0 then
-        if cdNow > 0.001 then
-          cdParts[#cdParts + 1] = { key = sidKey, value = string.format("%s:%.3f", sidKey, cdNow) }
-        end
+        -- v0.2.2: include zeros too. A zero in `list` is a successful read of
+        -- "CD finished"; only `missing` means unreadable. This also lets the
+        -- parser detect E expiring during a long R instead of guessing.
+        cdParts[#cdParts + 1] = { key = sidKey, value = string.format("%s:%.3f", sidKey, cdNow) }
+        cdRawParts[#cdRawParts + 1] = {
+          key = sidKey,
+          value = string.format("%s:%.3f", sidKey, (type(cdDownNow) == "number" and cdDownNow >= 0) and cdDownNow or -1)
+        }
       else
         cdMissing[#cdMissing + 1] = sidKey
         onceErr(ctx, "cdread:" .. tostring(S.epoch) .. ":" .. guid .. ":" .. sidKey,
@@ -313,21 +381,27 @@ local function sample_hero(ctx, g, h, doCd)
   end
   if doCd then
     table.sort(cdParts, function(a, b) return a.key < b.key end)
+    table.sort(cdRawParts, function(a, b) return a.key < b.key end)
     table.sort(cdMissing)
     local vals = {}
     for _, p in ipairs(cdParts) do vals[#vals + 1] = p.value end
+    local rawVals = {}
+    for _, p in ipairs(cdRawParts) do rawVals[#rawVals + 1] = p.value end
     local cdList = table.concat(vals, ",")
+    local cdRawList = table.concat(rawVals, ",")
     local cdMissingSig = table.concat(cdMissing, ",")
-    local cdSig = cdList .. "|missing=" .. cdMissingSig
-    if S.lastCd[guid] ~= cdSig then
-      S.lastCd[guid] = cdSig
-      timed(ctx, g, "CD hero=" .. guid .. " heroId=" .. heroId ..
-        " list=" .. cdList .. " missing=" .. cdMissingSig)
-    end
+    -- v0.2.2: log EVERY CD sample (no change-dedupe). Missing a whole CD
+    -- trajectory because of a dedupe/signature bug is worse than a larger log.
+    timed(ctx, g, "CD hero=" .. guid .. " heroId=" .. heroId ..
+      " list=" .. cdList .. " raw=" .. cdRawList .. " missing=" .. cdMissingSig)
+  end
+  if doState then
+    local okState, errState = pcall(log_state, ctx, g, h, heroId, guid)
+    if not okState then onceErr(ctx, "state:" .. guid, tostring(errState)) end
   end
 end
 
-local function sample(ctx, g, doCd)
+local function sample(ctx, g, doCd, doState)
   local okT, wt = pcall(g.find, "Lens.Gameplay.Modules.Azur", "AzurWorld")
   if not (okT and wt) then onceErr(ctx, "noworldtype", "AzurWorld type not found"); return end
   if S.world == nil then
@@ -338,7 +412,7 @@ local function sample(ctx, g, doCd)
   local heroes = formation_heroes(ctx, g, S.world, wt)
   if #heroes == 0 then return end
   for _, h in ipairs(heroes) do
-    local ok, err = pcall(sample_hero, ctx, g, h, doCd)
+    local ok, err = pcall(sample_hero, ctx, g, h, doCd, doState)
     if not ok then onceErr(ctx, "sample:" .. tostring(h.heroId or "?"), tostring(err)) end
   end
 end
@@ -350,10 +424,10 @@ local function reset_world()
   S.nextPoll = 0
   S.nextCd = 0
   S.nextBeat = 0
+  S.nextState = 0
   S.world = nil
   S.lastSub = {}
   S.lastActive = {}
-  S.lastCd = {}
   S.lastHeroSig = {}
   S.errLogged = {}
   S.errCount = 0
@@ -405,7 +479,9 @@ function mod.on_tick(ctx, dt)
     S.nextPoll = now + OPTIONS.pollInterval
     local doCd = now >= S.nextCd
     if doCd then S.nextCd = now + OPTIONS.cdInterval end
-    local okS, err = pcall(sample, ctx, g, doCd)
+    local doState = now >= S.nextState
+    if doState then S.nextState = now + OPTIONS.stateInterval end
+    local okS, err = pcall(sample, ctx, g, doCd, doState)
     if not okS then onceErr(ctx, "sample", tostring(err)) end
   end
   if now >= S.nextBeat then
