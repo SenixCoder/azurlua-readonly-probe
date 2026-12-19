@@ -53,3 +53,8 @@ Structural refactor for reuse / future hero mechanics. **Needs one in-game smoke
 - Parser defaults to `--kind R`; excludes R self, requires `before>0.05`, skips new/increasing CD and missing reads; interpolates CD at span boundaries.
 - Added `blockedWallS` / `nonBlockedS`; `active` requires N>0 for `move=false` (idle guard).
 - `CoolDown.m_coolDown` (getter `get_coolDown`) documented; README/test instructions updated. Not smoke-tested yet.
+
+### Mod ID fix (2026-12-20)
+
+- `readonly.timespanprobe` (22 chars) was rejected by AzurLua registry (`Expected api=azlua1 and a valid mod ID`); renamed mod ID + directory to **`readonly.timespan`** (17 chars), matching the accepted 19-char `readonly.configprobe` pattern.
+- enabled.ini: `readonly.timespan=1`.

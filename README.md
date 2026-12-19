@@ -187,7 +187,7 @@ tools/parse_timespan_probe.js
 
 ### 安装与操作
 
-1. 把 `probes/timespan-readonly.probe/` 复制到 `AzurLua_SafeRadar/mods/readonly.timespanprobe/`，在 `enabled.ini` 的 `[mods]` 加入 `readonly.timespanprobe=1`（与旧 `readonly.probe` 的 mod id 不同，可并存；为了日志清晰，建议一次只启用一个）。
+1. 把 `probes/timespan-readonly.probe/` 复制到 `AzurLua_SafeRadar/mods/readonly.timespan/`，在 `enabled.ini` 的 `[mods]` 加入 `readonly.timespan=1`（与旧 `readonly.probe` 的 mod id 不同，可并存；为了日志清晰，建议一次只启用一个）。
 2. 进训练场/战斗，先用一个还有冷却的技能（例如 E），等日志出现 `PROBE CLK WORLD ready` 和 `HB`。
 3. 重击/技能保持出一个非零冷却后，**原地释放 R，等完整演出结束再继续**；然后让另一个英雄处于冷却中再切人，测入场星携；要测离场星携则在他人冷却中切出。
 4. 解析：
