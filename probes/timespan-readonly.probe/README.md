@@ -1,4 +1,4 @@
-﻿# timespan-readonly.probe v0.2.0
+﻿# timespan-readonly.probe v0.2.1
 
 鍙瀹為獙鎺㈤拡锛氭祴 R / 鍏ュ満鏄熸惡鎶€绛夊姩浣滅殑 **real-time** 娈点€乣freezeDriverActive`銆?`canUpdateMove`銆乣m_nonFixedUpdateFrameCount`锛屽苟鍦?`CLK CD` 涓噰鏍疯繍琛屾椂
 `Skill.coolDown` 鐨勫綋鍓嶅墿浣?CD锛堢锛夈€?

@@ -1,5 +1,12 @@
 # Changelog
 
+## timespan-readonly.probe v0.2.1 — real-run fixes (2026-12-20)
+
+- Real run (pid 37988, azlua-25272) with hasU=true exposed two issues:
+  - `CoolDown.m_coolDown` backing field stayed at initial 10.000 (no CD updates); read `get_coolDown()` getter first (same getter configprobe's cdNow used), field only fallback.
+  - Parser closed open spans when an inactive row for a DIFFERENT skill sharing skillIdx was logged; now only same-skill inactive rows close a span. Real log now yields proper spans (E ~1.856s, R ~12.94s, etc).
+- Version 0.2.1; still need one clean rerun for CD checks after getter fix.
+
 ## v0.4.0 — timespan / CD probe (2026-12-20, experimental, not smoke-tested)
 
 - Added `probes/timespan-readonly.probe/` (v0.1.0): high-rate read-only logger for

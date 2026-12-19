@@ -28,7 +28,7 @@
 ]]
 
 local mod = {}
-local VERSION = "0.2.0"
+local VERSION = "0.2.1"
 
 local OPTIONS = {
   pollInterval = 0.05,      -- active-subplayer sampling target (20 Hz)
@@ -241,11 +241,17 @@ local function sample_hero(ctx, g, h, doCd)
     if doCd then
       local sidKey = sid ~= nil and tostring(sid) or ("idx" .. tostring(i))
       local cdObj = pick(g, skill, { "coolDown", "<coolDown>k__BackingField" })
-      -- CoolDown's field is m_coolDown; the getter get_coolDown also exists.
-      -- Try both so a field rename cannot silently turn into "CD is 0".
-      local cdRaw = cdObj and pick(g, cdObj, {
-        "m_coolDown", "coolDown", "<coolDown>k__BackingField", "<m_coolDown>k__BackingField"
-      }) or nil
+      -- IMPORTANT: read the getter first. The backing field m_coolDown stayed
+      -- at the initial total (10.000) in the 2026-12-20 real run; get_coolDown()
+      -- is what configprobe's cdNow used and is the current remaining CD.
+      local cdRaw = nil
+      if cdObj ~= nil then
+        local okC, vC = pcall(g.invoke, cdObj, "get_coolDown", {})
+        if okC and vC ~= nil then cdRaw = vC end
+        if cdRaw == nil then
+          cdRaw = pick(g, cdObj, { "coolDown", "<coolDown>k__BackingField", "m_coolDown" })
+        end
+      end
       local cdNow = myfloat(g, cdRaw)
       if type(cdNow) == "number" and cdNow >= 0 then
         if cdNow > 0.001 then

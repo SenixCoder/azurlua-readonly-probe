@@ -210,7 +210,10 @@ for (const rows of groups.values()) {
         startWallRaw: r.wall, timeSource: Number.isFinite(r.u) ? "u" : "wall"
       };
       spanRows.push(r);
-    } else if (open) {
+    } else if (open && r.skillId === open.skillId) {
+      // Only the active skill's own inactive row closes its span. The probe
+      // logs active=0 rows for OTHER skills sharing the same skillIdx; those
+      // must not close (or create 0-second spans in) this skill's span.
       close(evTime(r), true, r.wall);
     }
   }

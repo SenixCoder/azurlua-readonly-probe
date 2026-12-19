@@ -174,7 +174,7 @@ python tools/parse_probe_log.py path/to/azlua-12345.log --out probe
 
 Python 3.8+，无第三方依赖。
 
-## 新：时停 / 播片 / CD 时间探测（timespan-readonly.probe，**v0.2.0 审查修复版，未实机**）
+## 新：时停 / 播片 / CD 时间探测（timespan-readonly.probe，**v0.2.1 实机复核修复版**）
 
 原探针的 0.75s 轮询与 `RT` 行只能给出有效帧，不能回答“R 播片多久、时停多久、时停期间其他技能 CD 是否在走”。新增一个与旧探针并存的只读高采样探针：
 
