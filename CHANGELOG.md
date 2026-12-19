@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.4.0 — timespan / CD probe (2026-12-20, experimental, not smoke-tested)
+
+- Added `probes/timespan-readonly.probe/` (v0.1.0): high-rate read-only logger for
+  `CLK SUB` (active SubSkillPlayer's `freeze` / `move` / `n` / durations by wall time),
+  `CLK CD` (runtime `Skill.coolDown.coolDown`), heartbeat, and `UnityEngine.Time.unscaledTime`
+  when available.
+- Added `tools/parse_timespan_probe.js`: action-span extraction plus heuristics for
+  whether another skill's CD drops by wall time or by non-freeze time during R / entry Q.
+- Original root `main.lua`, `probes/timing-readonly.probe/`, configprobe, and original
+  Python parser left unchanged. The new probe needs an in-game smoke test.
+
 ## v0.3.0 — timing/config archive (2026-12-18)
 
 - Added `characters.json` + README heroId↔name table, including new **104001 源千代**.
@@ -35,3 +46,10 @@ Structural refactor for reuse / future hero mechanics. **Needs one in-game smoke
 - `RT` logs all sub-player snapshots with `sub`, `cur`, `cnt`, frame fields; `RT-CUR` logs active subplayer.
 - Known issue: old `firstBoth` scripts picked arbitrary sub rows; use `sub == cur`.
 - Archived at `legacy/readonly.probe-v13.lua`.
+## timespan-readonly.probe v0.2.0 — review fixes (2026-12-20)
+
+- Real-time scheduling uses `u=Time.unscaledTime` relative to world; `wall` is dt-accumulated comparison/fallback. Parser uses `u` when present.
+- CD read failures are explicit (`missing=` + `CLK ERR cdread:`), not silently 0.
+- Parser defaults to `--kind R`; excludes R self, requires `before>0.05`, skips new/increasing CD and missing reads; interpolates CD at span boundaries.
+- Added `blockedWallS` / `nonBlockedS`; `active` requires N>0 for `move=false` (idle guard).
+- `CoolDown.m_coolDown` (getter `get_coolDown`) documented; README/test instructions updated. Not smoke-tested yet.

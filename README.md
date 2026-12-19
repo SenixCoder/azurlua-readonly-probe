@@ -174,6 +174,47 @@ python tools/parse_probe_log.py path/to/azlua-12345.log --out probe
 
 Python 3.8+，无第三方依赖。
 
+## 新：时停 / 播片 / CD 时间探测（timespan-readonly.probe，**v0.2.0 审查修复版，未实机**）
+
+原探针的 0.75s 轮询与 `RT` 行只能给出有效帧，不能回答“R 播片多久、时停多久、时停期间其他技能 CD 是否在走”。新增一个与旧探针并存的只读高采样探针：
+
+> **v0.2.0 修复（2026-12-20）**：调度改用 `u=UnityEngine.Time.unscaledTime`（相对 world），`wall` 仅作 dt 对照/回退；CD 读取失败写 `missing`/`CLK ERR` 不再当 0；`cdChecks` 默认只查 R、排除 R 自身、要求 `before>0.05`、跳过新 CD/缺失；新增 `blockedWallS`/`nonBlockedS`；`active` 不再用 `move=false,N=0` 打开假 span。审查见 `sim/analysis/TIMESPAN-PROBE-REVIEW.md`。仍未实机冒烟。
+
+```text
+probes/timespan-readonly.probe/main.lua
+tools/parse_timespan_probe.js
+```
+
+### 安装与操作
+
+1. 把 `probes/timespan-readonly.probe/` 复制到 `AzurLua_SafeRadar/mods/readonly.timespanprobe/`，在 `enabled.ini` 的 `[mods]` 加入 `readonly.timespanprobe=1`（与旧 `readonly.probe` 的 mod id 不同，可并存；为了日志清晰，建议一次只启用一个）。
+2. 进训练场/战斗，先用一个还有冷却的技能（例如 E），等日志出现 `PROBE CLK WORLD ready` 和 `HB`。
+3. 重击/技能保持出一个非零冷却后，**原地释放 R，等完整演出结束再继续**；然后让另一个英雄处于冷却中再切人，测入场星携；要测离场星携则在他人冷却中切出。
+4. 解析：
+
+```powershell
+node tools/parse_timespan_probe.js path/to/azlua-xxxx.log --json clock-report.json
+```
+
+### 新探针日志
+
+- `PROBE CLK SUB epoch=.. wall=.. u=.. hero=.. heroId=.. slot=.. skillIdx=.. skillId=.. cur=.. cnt=.. active=1 freeze=true move=false n=.. anim=.. line=.. fsm=.. speed=..`
+  - `wall` 是探针 `on_tick(ctx, dt)` 的 dt 累计（秒）；`u` 是能读到时 `UnityEngine.Time.unscaledTime`；两者都保留便于交叉核对。
+  - `skillId` 来自 `SkillPlayer.m_skillControlData.skillId`；`freeze`/`move`/`n` 分别是 `m_freezeDriverActive` / `m_canUpdateMove` / `m_nonFixedUpdateFrameCount`。
+  - 只在活跃状态变化时写；`active=1` 开始（`freeze=true` 或 `move=false`）、`active=0` 结束（两者都回到 idle）；不用残留的 `N>0` 单独判活跃；同 skillIdx 的 skillId 变化也会切段。
+- `PROBE CLK CD epoch=.. wall=.. hero=.. heroId=.. list=10101012:5.000,10101013:2.000`
+  - 来自运行时 `Skill.coolDown.coolDown`（`cdNow`，秒；configprobe 已证明可读），只列出 >0.001 的技能；列表无某技能 = 当前 0（读不出时不会写，查看 `CLK ERR`）。
+- `PROBE CLK HB`/`TIMEAPI`/`WORLD`/`START`/`STOP` 是心跳与诊断。
+- 采样约 20Hz（`OPTIONS.pollInterval=0.05`），CD 约 10Hz；受 AzurLua 100ms 回调预算限制，若卡顿会丢样本，不用把它当逐帧真值。
+- 只读：只调用 `g.get`/`g.invoke` 的 getter 和枚举器、`g.find`，没有 `g.set`，不调用技能/输入/存档，不读写游戏资源文件。**尚未实机冒烟；先把日志发回再判断字段可用性。**
+
+### 怎么判读
+
+- 解析器输出 `spans`：每个候选动作的 `startWall` → `endWall`（`wallS`）、观察到的 `freezeWallS`、`blockedWallS`、`nFirst/nLast/nMax`；`kind` 按 SkillControl 末两位粗分：`*13` → R，`*21/*22` → 星携技（入场/离场需对照技能/技能 ID）。
+- `cdChecks` 对每个 R / 星携技 span 比较同一英雄的 `cdBefore` / `cdAfter` / `cdDrop` 与 `wallS` / `nonFreezeS`：若 drop≈wall 则提示“CD 走的是 real-time”，若 drop≈nonFreeze 则提示“CD 冻结/按游戏有效时间”，两者都不近或没有非零 CD 时为 `unclear`。这是启发式提示，不是自动定论。
+- 任何 CD 若在 span 开始前已为 0，不会产生检查；做 R 测试前请先让 E 等技能进入冷却并确认 `CLK CD` 已记录。
+- 时停帧数的工作台口径只用于核对：Workbench `timestop_frames`（入场 Q 9–65f，部分 R 75–189f）不是本探针的 `freezeWallS` 真值；用两者交叉验证采样误差和 `freeze` 标志是否覆盖整个时停。
+
 ## 配置
 
 编辑 `main.lua` 顶部 `OPTIONS`：
